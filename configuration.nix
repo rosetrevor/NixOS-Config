@@ -19,22 +19,23 @@
     "video=DP-1:3840x2160@60"
   ];
 
-  networking.hostName = "trevbawt"; # Define your hostname.
-  networking.hosts = {
-    "127.0.0.1" = [
-      "sonarr.local.lan"
-      "prowlarr.local.lan"
-      "jellyfin.local.lan"
-    ];
+  networking = {
+    hostName = "trevbawt"; # Define your hostname.
+    hosts = {
+      "127.0.0.1" = [
+        "radarr.local.lan"
+        "sonarr.local.lan"
+        "prowlarr.local.lan"
+        "jellyfin.local.lan"
+      ];
+    };
+    networkmanager.enable = true;
+    firewall = {
+      enable = true;
+      allowedTCPPorts = [ 8085 53 443 3389 ];
+      allowedUDPPorts = [ 53 ];
+    };
   };
-  # networking.wireless.enable = true;  # Enables wireless support via wpa_supplicant.
-
-  # Configure network proxy if necessary
-  # networking.proxy.default = "http://user:password@proxy:port/";
-  # networking.proxy.noProxy = "127.0.0.1,localhost,internal.domain";
-
-  # Enable networking
-  networking.networkmanager.enable = true;
 
   # Set your time zone.
   time.timeZone = "America/Los_Angeles";
@@ -160,7 +161,6 @@
   # My package specific setups
   services.xrdp.enable = true;
   services.xrdp.defaultWindowManager = "${pkgs.icewm}/bin/icewm";
-  networking.firewall.allowedTCPPorts = [ 3389 ];
 
   # List packages installed in system profile. To search, run:
   # $ nix search wget
@@ -183,7 +183,7 @@
     # jellyfin
     # jellyfin-web
     # jellyfin-ffmpeg
-    mullvad-vpn
+    # mullvad-vpn
     wofi
     psmisc
     btop
@@ -197,7 +197,9 @@
   xdg.portal.enable = true;
   xdg.portal.extraPortals = [ pkgs.xdg-desktop-portal-gtk ];
 
-  services.mullvad-vpn.enable = true;
+  # Letting nixflix manage vpn
+  # services.mullvad-vpn.enable = false;
+  # services.mullvad-vpn.package = pkgs.mullvad-vpn;
   
   virtualisation.docker.enable = true;
 
@@ -208,11 +210,18 @@
     secrets = {
       "sonarr/api_key" = { neededForUsers = true; };
       "sonarr/password" = { neededForUsers = true; };
+      "radarr/api_key" = { neededForUsers = true; };
+      "radarr/password" = { neededForUsers = true; };
       "prowlarr/api_key" = { neededForUsers = true; };
       "prowlarr/password" = { neededForUsers = true; };
       "sabnzbd/api_key" = { neededForUsers = true; };
       "jellyfin/admin_password" = { neededForUsers = true; };
       "jellyfin/api_key" = { neededForUsers = true; };
+      "wireguard/conf" = { };
+      "qbittorrent/password_hash" = { 
+        neededForUsers = true; 
+	owner = "trevbawt";
+      };
     };
   };
   
@@ -225,6 +234,16 @@
       domain = "local.lan";
     };
     postgres.enable = false;
+
+    radarr = {
+      enable = true;
+      config = {
+        apiKey = {_secret = config.sops.secrets."radarr/api_key".path;};
+	hostConfig.authenticationMethod = "external";
+	hostConfig.username = "trevbawt";
+	hostConfig.password = {_secret = config.sops.secrets."radarr/password".path;};
+      };
+    };
 
     sonarr = {
       enable = true;
@@ -246,15 +265,6 @@
       };
     };
 
-    # sabNzbId = {
-    #   enable = true;
-    #   settings = {
-    #     misc = {
-    #       api_key = {_secret = config.sops.secrets."sabnzbd/api_key".path;};
-    #     };
-    #   };
-    # };
-
     jellyfin = {
       enable = true;
       apiKey = {_secret = config.sops.secrets."jellyfin/api_key".path;};
@@ -263,7 +273,131 @@
         password = {_secret = config.sops.secrets."jellyfin/admin_password".path;};
       };
     };
+
+    vpn = {
+      enable = true;
+      wgConfFile = config.sops.secrets."wireguard/conf".path;
+      accessibleFrom = [ "192.168.1.0/24" ];
+    };
   };
+  # Warning: This might need to be commented out on first rebuild
+  systemd.services.jellyfin-system-config = {
+    serviceConfig = {
+      ExecStart = [ "" "${pkgs.coreutils}/bin/true" ];
+    };
+  };
+
+  services.qbittorrent = {
+    enable = true;
+    webuiPort = 8080;
+    openFirewall = true;
+    user = "trevbawt";
+    group = "media";
+
+
+    serverConfig = {
+      Preferences = {
+        "Downloads\\SavePath" = "/data/media/downloads";
+	"Downloads\\ScanDirs" = "/data/media/downloads/monitored";
+	"WebUI\\CSRFProtection" = false;
+	"WebUI\\HostHeaderValidation" = false;
+	"WebUI\\Address" = "0.0.0.0";
+	"Session\\NetworkInterface" = "wg0";
+	"Session\\NetworkInterfaceName" = "wg0";
+	"WebUI\\Username" = "trevbawt";
+	# "WebUI\\Password_PBKDF2" = "";
+	"WebUI\\Password_PBKDF2" = { _secret = config.sops.secrets."qbittorrent/password_hash".path; };
+
+	# "WebUI\\MaxAuthFailCount" = 999;
+	"WebUI\\AuthSubnetWhitelistEnabled" = true;
+	"WebUI\\AuthSubnetWhitelist" = "192.168.1.0/24, 192.168.15.0/24, 127.0.0.1";
+
+	"WebUI\\LocalHostName" = "127.0.0.1";
+      };
+    };
+  };
+  systemd.services.qbittorrent = {
+    # after = [ "netns-wg.service" "wireguard-wg.service" ];
+    # bindsTo = [ "netns-wg.service" ];
+    serviceConfig = {
+      # RestrictAddressFamilies = [ "AF_INET" "AF_INET6" "AF_UNIX" ];
+      NetworkNamespacePath = "/var/run/netns/wg";
+    };
+  };
+  # systemd.services.qbittorrent-namespace-bridge = {
+  #   description = "Bridge host port 8080 into nixflix VPN namespace";
+  #   after = [ "qbittorrent.service" ];
+  #   wantedBy = [ "multi-user.target" ];
+  #   serviceConfig = {
+  #     # ExecStart = "${pkgs.iproute2}/bin/ip netns exec wg ${pkgs.socat}/bin/socat TCP-LISTEN:8080,fork,reuseaddr TCP:127.0.0.1:8080";
+  #     # ExecStart = "${pkgs.socat}/bin/socat TCP-LISTEN:8081,fork,reuseaddr TCP:127.0.0.1:8080";
+  #     # ExecStart = "${pkgs.socat}/bin/socat TCP-LISTEN:8081,fork,reuseaddr EXEC:\"${pkgs.util-linux}/bin/nsenter --net=/var/run/netns/wg ${pkgs.socat}/bin/socat - TCP:127.0.0.1:8080\",pty";
+  #     # ExecStart = "${pkgs.socat}/bin/socat TCP-LISTEN:8081,fork,reuseaddr TCP:127.0.0.1:8080";
+  #     # NetworkNamespacePath = "/var/run/netns/wg";
+  #     # ExecStart = "${pkgs.iproute2}/bin/ip netns exec wg ${pkgs.socat}/bin/socat TCP-LISTEN:8081,fork,reuseaddr TCP:127.0.0.1:8080";
+  #     ExecStart = "${pkgs.iproute2}/bin/ip netns exec wg ${pkgs.socat}/bin/socat TCP-LISTEN:8080,fork,reuseaddr TCP:127.0.0.1:8080";
+  #     Restart = "always";
+  #   };
+  # };
+    # 1. Listen for host browser requests on port 8081
+  systemd.sockets.qbittorrent-namespace-bridge = {
+    description = "Host listener socket for qBittorrent Proxy";
+    listenStreams = [ "8081" ];
+    wantedBy = [ "sockets.target" ];
+  };
+
+  # 2. Automatically pick up the socket stream and pass it directly inside the wg namespace
+  systemd.services.qbittorrent-namespace-bridge = {
+    description = "Bridge host port 8081 into nixflix VPN namespace";
+    requires = [ "qbittorrent-namespace-bridge.socket" "qbittorrent.service" ];
+    after = [ "qbittorrent-namespace-bridge.socket" "qbittorrent.service" ];
+    
+    serviceConfig = {
+      # Use systemd's native binary to proxy the socket connection to qBittorrent's 8080
+      ExecStart = "${pkgs.systemd}/lib/systemd/systemd-socket-proxyd 127.0.0.1:8080";
+      
+      # Tell systemd to drop the connection point inside the wg namespace
+      NetworkNamespacePath = "/var/run/netns/wg";
+      Restart = "on-failure";
+    };
+  };
+
+  # services.nginx.virtualHosts."qbit.local.lan" = {
+  #   locations."/" = {
+  #     proxyPass = "http://127.0.0.1:8080";
+  #     proxyWebsockets = true;
+  #   };
+  # };
+  # services.nginx.virtualHosts."local.lan" = {
+  #   # Listen on HTTP explicitly
+  #   # listen = [ { addr = "0.0.0.0"; port = 80; } ];
+  #   locations."/qbit/" = {
+  #     proxyPass = "http://127.0.0";
+  #     proxyWebsockets = true;
+  #     # Pass host headers so qBittorrent understands the proxy source
+  #     extraConfig = ''
+  #       proxy_set_header Host $host;
+  #       proxy_set_header X-Real-IP $remote_addr;
+  #     '';
+  #   };
+  # };
+
+
+  # services.sabnzbd = {
+  #   enable = true;
+  #   openFirewall = true;
+  #   configFile = config.sops.secrets."sabnzbd/api_key".path;
+  # };
+  # systemd.services.sabnzbd = {
+  #   serviceConfig = {
+  #     NetworkNamespacePath = "/run/netns/wg";
+  #     WorkingDirectory = "/data/.state/sabnzbd";
+  #     # Type = pkgs.lib.mkForce "forking";
+
+  #     ExecStart = pkgs.lib.mkForce "${pkgs.sabnzbd}/bin/sabnzbd --browser 0 --server 0.0.0.0:8080 --config-file /data/.state/sabnzbd/sabnzbd.ini";
+  #     ExecStartPre = "${pkgs.coreutils}/bin/sleep 5";
+  #   };
+  # };
 
   # This didn't work, disabling for now
   # services.nginx = {
@@ -299,12 +433,6 @@
 
   # Enable the OpenSSH daemon.
   # services.openssh.enable = true;
-
-  # Open ports in the firewall.
-  # networking.firewall.allowedTCPPorts = [ ... ];
-  # networking.firewall.allowedUDPPorts = [ ... ];
-  # Or disable the firewall altogether.
-  # networking.firewall.enable = false;
 
   # This value determines the NixOS release from which the default
   # settings for stateful data, like file locations and database versions

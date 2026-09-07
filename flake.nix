@@ -70,17 +70,6 @@
                   host  all      all    ::1/128        trust
                   '';
                 };
-
-              
-	        networking.interfaces.wlp5s0 = {
-                    # useDHCP = false; # Disable automatic IP assignment
-                    ipv4.addresses = [
-                    {
-                      address = "192.168.1.99";
-                      prefixLength = 24;
-                    }
-                  ];
-                };
               })
 
             ];
