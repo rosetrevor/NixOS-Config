@@ -4,6 +4,7 @@ format = """
 [](surface0)\
 $os\
 $username\
+$hostname\
 [](bg:peach fg:surface0)\
 $directory\
 [](fg:peach bg:green)\
@@ -27,6 +28,14 @@ $time\
 $line_break$character"""
 
 palette = 'catppuccin_mocha'
+
+[hostname]
+ssh_only = true
+ssh_symbol = "🌐"
+style = "bg:surface0 fg:text"
+format = "[$ssh_symbol ]($style)"
+trim_at = "."
+disabled = false
 
 [palettes.gruvbox_dark]
 color_fg0 = '#fbf1c7'

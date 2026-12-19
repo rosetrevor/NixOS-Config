@@ -60,8 +60,63 @@ local plugins = {
   {
     'neovim/nvim-lspconfig',
   },
-  'echasnovski/mini.nvim',
+  {
+    'echasnovski/mini.nvim',
+    config = function()
+      local map = require('mini.map')
+      map.setup({
+        integrations = {
+          map.gen_integration.gitsigns(),
+          map.gen_integration.diagnostic(),
+          map.gen_integration.builtin_search(),
+        },
+        symbols = {
+          encode = map.gen_encode_symbols.dot('4x2'),
+        },
+        window = {
+          width = 4,
+          winblend = 25,
+          show_integration_count = false,
+        },
+      })
+
+      local function dim_map_base()
+        vim.api.nvim_set_hl(0, 'MiniMapNormal', { fg = '#5c5f77', bg = '#11111b' })
+      end
+      dim_map_base()
+      vim.api.nvim_create_autocmd('ColorScheme', { callback = dim_map_base })
+      vim.api.nvim_create_autocmd('VimEnter', { callback = function() pcall(map.open) end })
+      vim.keymap.set('n', '<leader>mm', function() map.toggle() end, { desc = 'Toggle minimap' })
+
+      require('mini.pairs').setup()
+      require('mini.ai').setup()
+      local indentscope = require('mini.indentscope')
+      indentscope.setup({
+        symbol = '|',
+        draw = { animation = indentscope.gen_animation.none() },
+      })
+    end,
+  },
   'ThePrimeagen/vim-be-good',
+  { 'folke/which-key.nvim', event = 'VeryLazy', opts = {} },
+  {
+    'stevearc/conform.nvim',
+    event = { 'BufWritePre' },
+    cmd = { 'ConformInfo' },
+    opts = {
+      formatters_by_ft = { python = { 'ruff_format' } },
+      format_on_save = { lsp_format = 'never', timeout_ms = 2000 },
+    },
+  },
+  {
+    'folke/flash.nvim',
+    event = 'VeryLazy',
+    opts = { modes = { char = { enabled = false } } },
+    keys = {
+      { '<leader>s', mode = { 'n', 'x', 'o' }, function() require('flash').jump() end, desc = 'Flash Jump' },
+      { '<leader>S', mode = { 'n', 'x', 'o' }, function() require('flash').treesitter() end, desc = 'Flash Treesitter' },
+    },
+  },
   { 
     "catppuccin/nvim", 
     name = "catppuccin", 
@@ -101,12 +156,28 @@ local plugins = {
   },
   {
     'williamboman/mason.nvim',
-    opts = {
-      ensure_installed = {
-	"pyright",
-	"basedpyright",
-      },
+    dependencies = {
+      'williamboman/mason-lspconfig.nvim',
     },
+    config = function()
+      require('mason').setup({
+        ui = {
+	     icons = {
+	       package_installed = "✓",
+	       package_pending = "→",
+	       package_uninstalled = "×"
+	     }
+	   }
+      })
+
+      require('mason-lspconfig').setup({
+        ensure_installed = {
+	      "pyright",
+	      "ruff",
+	    },
+	    automatic_installation = true,
+      })
+    end,
   },
   {
     'saghen/blink.cmp',
@@ -118,6 +189,7 @@ local plugins = {
         nerd_font_variant = 'mono'
       },
       completion = { documentation = { auto_show = false } },
+      signature = { enabled = true, window = { border = 'rounded' } },
       sources = {
         default = { 'lsp', 'path', 'snippets', 'buffer' },
       },
@@ -175,6 +247,41 @@ local plugins = {
       })
     end
   },
+  {
+    'lewis6991/gitsigns.nvim',
+    opts = {
+      signs = {
+        add = { text = '+' },
+	change = { text = '~' },
+	delete = { text = '_' },
+	topdelete = { text = '‾'},
+	changedelete = { text = '~' },
+      },
+    }
+  },
+  {
+    'nvim-tree/nvim-tree.lua',
+    dependencies = { 'nvim-tree/nvim-web-devicons' },
+    opts = {
+      view = { width = 30 },
+      renderer = { group_empty = true },
+      filters = { dotfiles = false },
+    },
+    keys = {
+      { '<leader>e', '<cmd>NvimTreeToggle<cd>', desc = 'Toggle file tree' },
+    }
+  },
+  {
+    'folke/trouble.nvim',
+    dependencies = { 'nvim-tree/nvim-web-devicons' },
+    opts = {},
+    cmd = 'Trouble',
+    keys = {
+      { '<leader>xx', '<cmd>Trouble diagnostics toggle<cr>', desc = 'Diagnostics (Trouble)' },
+      { '<leader>xX', '<cmd>Trouble diagnostics toggle filter.buf=0<cr>', desc = 'Buffer Diagnostics (Trouble)' },
+      { '<leader>xs', '<cmd>Trouble symbols toggle focus=false<cr>', desc = 'Symbols (Trouble)' },
+    }
+  }
  }
 
 local opts = {}
